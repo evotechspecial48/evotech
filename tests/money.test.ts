@@ -126,3 +126,14 @@ describe("проектировщику не видны договорные и �
     expect(isCommercialFile({ category: "DRAWING", stageCode: null, stageVersionId: null })).toBe(false);
   });
 });
+
+describe("сквозная нумерация договоров, как в таблице учёта", async () => {
+  const { contractSeq } = await import("@/services/contracts");
+  it("номер договора — число; спецификации и старый формат не участвуют", () => {
+    expect(contractSeq("540")).toBe(540);
+    expect(contractSeq("Д-525")).toBe(525); // импорт из таблицы
+    expect(contractSeq("Д-2026-0006")).toBeNull(); // старый автономер
+    expect(contractSeq("Д-525 спец2")).toBeNull();
+    expect(contractSeq("535(2)")).toBeNull();
+  });
+});

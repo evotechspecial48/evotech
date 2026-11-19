@@ -92,10 +92,17 @@ export async function contractVars(input: {
   };
 }
 
-export async function nextNumber(prefix: string): Promise<string> {
-  const year = new Date().getFullYear();
-  const count = await db.contract.count({ where: { number: { startsWith: `${prefix}-${year}` } } });
-  return `${prefix}-${year}-${String(count + 1).padStart(4, "0")}`;
+/** Номер основного договора из числа («540», импорт из таблицы — «Д-525»); спецификации, «Д-2026-0001» и прочее — null. */
+export function contractSeq(number: string): number | null {
+  const m = number.trim().match(/^(?:Д-)?(\d{1,6})$/);
+  return m ? Number(m[1]) : null;
+}
+
+/** Следующий номер договора — сквозная нумерация компании, как в таблице учёта: 540 → 541. */
+export async function nextNumber(): Promise<string> {
+  const rows = await db.contract.findMany({ where: { parentId: null, quickOrderId: null }, select: { number: true } });
+  const max = rows.reduce((m, r) => Math.max(m, contractSeq(r.number) ?? 0), 0);
+  return String(max + 1);
 }
 
 export async function createContractTx(
@@ -211,7 +218,7 @@ export async function createLeadContract(user: SessionUser, leadId: string, amou
     await db.lead.update({ where: { id: leadId }, data: { customerId } });
   }
   const tpl = await activeTemplate("CONTRACT");
-  const number = await nextNumber("Д");
+  const number = await nextNumber();
   const body = renderTemplate(
     tpl.body,
     await contractVars({ number, customerName: lead.contactName, customerEmail: email, customerPhone: lead.phone, companyName: lead.companyName, subject: lead.title, amount, termDays }),
@@ -271,7 +278,7 @@ export async function uploadLeadContract(user: SessionUser, leadId: string, file
   if (open) throw new UserError(`По заявке уже есть договор ${open.number}. Удалите или аннулируйте его.`);
   const email = lead.email;
   if (!email) throw new UserError("Укажите почту заказчика в контактах заявки — она нужна для кабинета заказчика");
-  const number = input.number.trim() || (await nextNumber("Д"));
+  const number = input.number.trim() || (await nextNumber());
   if (await db.contract.findUnique({ where: { number } })) throw new UserError(`Договор ${number} уже есть в системе`, { number: "Номер занят" });
   let customerId = lead.customerId;
   if (!customerId) {

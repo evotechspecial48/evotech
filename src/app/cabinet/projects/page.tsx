@@ -36,24 +36,43 @@ export default async function ProjectsPage({ searchParams }: { searchParams: Pro
       include: {
         customer: { select: { name: true } },
         // Руководитель у всех проектов один — в списке показываются проектировщики
-        members: { select: { user: { select: { name: true } } }, orderBy: { createdAt: "asc" } },
+        members: { select: { userId: true, fee: true, advance: true, user: { select: { name: true } } }, orderBy: { createdAt: "asc" } },
         stages: { select: { code: true, status: true } },
-        contracts: { where: { status: { not: "CANCELLED" } }, select: { signedAt: true, amount: true } },
+        contracts: { where: { status: { not: "CANCELLED" } }, select: { signedAt: true, amount: true, number: true }, orderBy: { createdAt: "asc" } },
       },
       orderBy: { updatedAt: "desc" },
     })
-  ).map((p) => ({ ...p, month: monthKey(projectMonthDate(p)), monthAt: projectMonthDate(p), amount: p.contracts.reduce((s, c) => s + c.amount, 0) }));
+  ).map((p) => ({
+    ...p,
+    month: monthKey(projectMonthDate(p)),
+    monthAt: projectMonthDate(p),
+    amount: p.contracts.reduce((s, c) => s + c.amount, 0),
+    fee: p.members.reduce((s, m) => s + (m.fee ?? 0), 0),
+  }));
   const months = [...new Set(all.map((p) => p.month))].sort().reverse();
   const filtered = month ? all.filter((p) => p.month === month) : all;
   if (sort === "month") filtered.sort((a, b) => b.monthAt.getTime() - a.monthAt.getTime() || b.number - a.number);
   const total = filtered.length;
   const projects = filtered.slice((page - 1) * PAGE, page * PAGE);
-  const monthTotals = new Map<string, { count: number; amount: number }>();
+  const monthTotals = new Map<string, { count: number; amount: number; fee: number }>();
   for (const p of filtered) {
-    const t = monthTotals.get(p.month) ?? { count: 0, amount: 0 };
-    monthTotals.set(p.month, { count: t.count + 1, amount: t.amount + p.amount });
+    const t = monthTotals.get(p.month) ?? { count: 0, amount: 0, fee: 0 };
+    monthTotals.set(p.month, { count: t.count + 1, amount: t.amount + p.amount, fee: t.fee + p.fee });
   }
-  const showAmounts = user.role !== "DESIGNER";
+  // Как в таблице учёта: № договора, стоимость, оплата проектировщикам. Проектировщику — только его оплата
+  const showAmounts = user.role !== "DESIGNER" && user.role !== "CUSTOMER";
+  const designer = user.role === "DESIGNER";
+  const head = [
+    designer ? "№" : "№ договора",
+    "Проект",
+    "Заказчик",
+    "Проектировщики",
+    ...(showAmounts ? ["Стоимость", "Оплата проектировщикам"] : designer ? ["Ваша оплата"] : []),
+    "Готовность",
+    "Срок",
+    "Статус",
+  ];
+  const cols = head.length;
   const pages = Math.max(1, Math.ceil(total / PAGE));
   const qs = (p: number) => `?q=${encodeURIComponent(q)}&status=${status}&month=${month}&sort=${sort}&page=${p}`;
   return (
@@ -105,22 +124,33 @@ export default async function ProjectsPage({ searchParams }: { searchParams: Pro
         {projects.length === 0 ? (
           <EmptyState title="Проектов нет" text={user.role === "CUSTOMER" ? "Проект появится после подписания договора по заявке." : "Измените фильтры поиска."} />
         ) : (
-          <Table head={["№", "Проект", "Заказчик", "Проектировщики", "Готовность", "Срок", "Статус"]}>
+          <Table head={head}>
             {projects.map((p, i) => (
               <Fragment key={p.id}>
                 {sort === "month" && p.month !== projects[i - 1]?.month && (
                   <tr className="bg-steel-50">
-                    <td colSpan={7} className="py-2 text-sm font-semibold text-ink">
+                    <td colSpan={cols} className="py-2 text-sm font-semibold text-ink">
                       {monthLabel(p.month)}
                       <span className="ml-2 font-normal text-muted">
                         · проектов: {monthTotals.get(p.month)?.count}
-                        {showAmounts && ` · по договорам ${rub(monthTotals.get(p.month)?.amount ?? 0)}`}
+                        {showAmounts && ` · по договорам ${rub(monthTotals.get(p.month)?.amount ?? 0)} · проектировщикам ${rub(monthTotals.get(p.month)?.fee ?? 0)}`}
                       </span>
                     </td>
                   </tr>
                 )}
                 <tr>
-                  <td className="font-mono text-muted">{p.number}</td>
+                  <td className="whitespace-nowrap">
+                    {designer || p.contracts.length === 0 ? (
+                      <span className="font-mono text-muted">{designer ? p.number : "—"}</span>
+                    ) : (
+                      p.contracts.map((c) => (
+                        <span key={c.number} className="block">
+                          {c.number}
+                        </span>
+                      ))
+                    )}
+                    {!designer && <span className="block text-xs text-muted">проект {p.number}</span>}
+                  </td>
                   <td>
                     <Link href={`/cabinet/projects/${p.id}`} className="font-medium hover:text-accent-700">
                       {p.title}
@@ -128,6 +158,26 @@ export default async function ProjectsPage({ searchParams }: { searchParams: Pro
                   </td>
                   <td>{p.customer.name}</td>
                   <td>{p.members.map((m) => m.user.name).join(", ") || <span className="text-muted">не назначены</span>}</td>
+                  {showAmounts && <td className="whitespace-nowrap text-right font-mono text-xs">{rub(p.amount)}</td>}
+                  {(showAmounts || designer) && (
+                    <td className="whitespace-nowrap text-right font-mono text-xs">
+                      {showAmounts
+                        ? p.members.length
+                          ? p.members.map((m) => (
+                              <span key={m.userId} className="block" title={m.user.name}>
+                                {m.fee ? rub(m.fee) : "—"}
+                                {m.advance ? <span className="text-muted"> · аванс {rub(m.advance)}</span> : null}
+                              </span>
+                            ))
+                          : "—"
+                        : designer
+                          ? (() => {
+                              const own = p.members.find((m) => m.userId === user.id);
+                              return own?.fee ? rub(own.fee) : "—";
+                            })()
+                          : ""}
+                    </td>
+                  )}
                   <td className="w-40">
                     <Progress value={projectProgress(p.stages.map((s) => ({ code: s.code as StageCodeT, status: s.status as StageStatusT })))} />
                   </td>

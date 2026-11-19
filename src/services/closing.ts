@@ -169,7 +169,6 @@ async function manageAccess(user: SessionUser, projectId: string) {
 export async function regenerateClosingDocs(user: SessionUser, projectId: string) {
   await manageAccess(user, projectId);
   const p = await projectData(projectId);
-  if (p.status !== "COMPLETED") throw new UserError("Акт и УПД формируются по завершённому проекту");
   if (p.closing && inEdo(p.closing)) throw new UserError("Документы уже в СБИС — пересоздать нельзя, отзовите их в Saby");
   const doc = await prepareClosingDocs(projectId, user.id);
   if (!doc) throw new UserError("По проекту нет подписанных договоров");
@@ -181,7 +180,7 @@ export async function saveClosingRequisites(user: SessionUser, projectId: string
   const access = await manageAccess(user, projectId);
   await saveCustomerInn(access.info.customerId, input);
   const p = await projectData(projectId);
-  if (p.status !== "COMPLETED" || (p.closing && inEdo(p.closing))) return null;
+  if ((p.closing && inEdo(p.closing)) || (!p.closing && p.status !== "COMPLETED")) return null;
   return prepareClosingDocs(projectId, user.id);
 }
 

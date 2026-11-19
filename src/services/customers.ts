@@ -65,7 +65,7 @@ export async function createManualProject(user: SessionUser, input: ManualProjec
 
   const existing = await db.user.findUnique({ where: { email } });
   if (existing && existing.role !== "CUSTOMER") throw new UserError("Эта почта принадлежит сотруднику", { email: "Почта сотрудника" });
-  const contractNumber = p.contractNumber.trim() || (await nextNumber("Д"));
+  const contractNumber = p.contractNumber.trim() || (await nextNumber());
   if (await db.contract.findUnique({ where: { number: contractNumber } })) throw new UserError(`Договор ${contractNumber} уже есть в системе`, { contractNumber: "Номер занят" });
 
   const managerId = team.managerId ?? (user.role === "PROJECT_MANAGER" ? user.id : null);
