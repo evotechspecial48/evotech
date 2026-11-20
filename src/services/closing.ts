@@ -32,7 +32,8 @@ const inEdo = (c: ClosingDocument) => !!c.sbisDocumentId && !SBIS_FAILED.has(c.s
 async function projectData(projectId: string) {
   return db.project.findUniqueOrThrow({
     where: { id: projectId },
-    include: { contracts: { where: { status: "SIGNED" }, orderBy: { signedAt: "asc" } }, customer: { include: { company: true } }, closing: true },
+    // Договор проекта после правки снова ждёт подписи — акт по нему всё равно нужен; аннулированные не учитываются
+    include: { contracts: { where: { status: { in: ["SIGNED", "AWAITING_SIGNATURE"] } }, orderBy: { createdAt: "asc" } }, customer: { include: { company: true } }, closing: true },
   });
 }
 
@@ -171,7 +172,7 @@ export async function regenerateClosingDocs(user: SessionUser, projectId: string
   const p = await projectData(projectId);
   if (p.closing && inEdo(p.closing)) throw new UserError("Документы уже в СБИС — пересоздать нельзя, отзовите их в Saby");
   const doc = await prepareClosingDocs(projectId, user.id);
-  if (!doc) throw new UserError("По проекту нет подписанных договоров");
+  if (!doc) throw new UserError("По проекту нет действующих договоров");
   return doc;
 }
 
@@ -188,7 +189,7 @@ export async function sendClosingByUser(user: SessionUser, projectId: string, in
   const access = await manageAccess(user, projectId);
   if (input.inn.trim()) await saveCustomerInn(access.info.customerId, input);
   const doc = (await db.closingDocument.findUnique({ where: { projectId } })) ?? (await prepareClosingDocs(projectId, user.id));
-  if (!doc) throw new UserError("По проекту нет подписанных договоров");
+  if (!doc) throw new UserError("По проекту нет действующих договоров");
   return sendClosingToSbis(doc.id, user.id);
 }
 

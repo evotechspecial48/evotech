@@ -19,7 +19,7 @@ import { buildUpdXml, toCp1251 } from "@/lib/edo/upd";
 import { monthRange } from "@/domain/months";
 import { loadProjectAccess } from "@/services/scope";
 import { stageAction, uploadVersion, verifyVersionIntegrity } from "@/services/stages";
-import { assertCanDownload, checkLeadFiles, saveGenerated, saveLeadFiles } from "@/services/files";
+import { assertCanDownload, checkLeadFiles, saveGenerated, saveLeadFiles, softDeleteFile } from "@/services/files";
 import { createQuickOrder, selectVariant, archiveAccess } from "@/services/quick-orders";
 import { createQuickOrderPayment, handlePaymentNotification, simulateMockBank } from "@/services/payments";
 import { processJob } from "@/services/ai-jobs";
@@ -321,6 +321,10 @@ describe.skipIf(!enabled)("Сквозные сценарии", () => {
     // Проектировщик проекта не скачивает акт и УПД даже по прямой ссылке; руководитель — скачивает
     await expect(assertCanDownload(designer, updAsset)).rejects.toBeInstanceOf(ForbiddenError);
     await expect(assertCanDownload(pm, updAsset)).resolves.toBeUndefined();
+    // Удалённый акт отвязывается от документа (не мёртвая ссылка) — акт формируется заново
+    await softDeleteFile(pm, closingDoc.actFileId!);
+    expect((await db.closingDocument.findUniqueOrThrow({ where: { projectId: project.id } })).actFileId).toBeNull();
+    expect((await regenerateClosingDocs(pm, project.id)).actFileId).not.toBeNull();
   });
 
   it("акт и УПД: XML в windows-1251, отправка пакетом «Документ отгрузки» в СБИС, подписание заказчиком", async () => {

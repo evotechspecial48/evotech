@@ -7,6 +7,7 @@ import { canIssueInvoices } from "@/services/invoices";
 import { companyRequisites } from "@/services/contracts";
 import { cancelInvoiceAction, issueInvoiceAction, markPaidAction, regenerateClosingAction } from "@/app/actions/cabinet";
 import { db } from "@/lib/db";
+import { SBIS_FAILED } from "@/lib/edo/sbis";
 import { ActionForm, ConfirmSubmit, SubmitButton } from "@/components/client";
 import { Alert, btnClass, Card, fieldClass, fmtDate, rub, StatusBadge } from "@/components/ui";
 
@@ -25,7 +26,8 @@ export async function ContractPayments({
   const staff = canIssueInvoices(user);
   // Акт по проекту договора (закрывающие документы); сформировать до завершения — руководитель проекта или директор
   const closingDoc = contract.projectId ? await db.closingDocument.findUnique({ where: { projectId: contract.projectId } }) : null;
-  const canMakeAct = !!contract.projectId && contract.status === "SIGNED" && (user.role === "DIRECTOR" || user.role === "PROJECT_MANAGER");
+  const actInEdo = !!closingDoc?.sbisDocumentId && !SBIS_FAILED.has(closingDoc.sbisStateCode ?? "");
+  const canMakeAct = !!contract.projectId && contract.status !== "CANCELLED" && (user.role === "DIRECTOR" || user.role === "PROJECT_MANAGER");
   const bankConnected = tbankBusiness().name === "tbank-business";
   const paid = payments.filter((p) => p.status === "paid").reduce((s, p) => s + p.amount, 0) / 100;
   const r = await companyRequisites();
@@ -122,19 +124,19 @@ export async function ContractPayments({
             <a href={`/api/contracts/${contract.id}/pdf`} target="_blank" rel="noopener" className={btnClass("secondary", "sm")}>
               Договор
             </a>
-            {closingDoc?.actFileId ? (
+            {closingDoc?.actFileId && (
               <a href={`/api/files/${closingDoc.actFileId}/link`} target="_blank" rel="noopener" className={btnClass("secondary", "sm")}>
                 Акт № {closingDoc.number}
               </a>
-            ) : (
-              canMakeAct && (
-                <ActionForm action={regenerateClosingAction}>
-                  <input type="hidden" name="projectId" value={contract.projectId!} />
-                  <SubmitButton size="sm" variant="secondary">
-                    Сформировать акт
-                  </SubmitButton>
-                </ActionForm>
-              )
+            )}
+            {/* Пока акт не ушёл в СБИС, его можно пересоздать: после смены номера договора, суммы или реквизитов */}
+            {canMakeAct && !actInEdo && (
+              <ActionForm action={regenerateClosingAction}>
+                <input type="hidden" name="projectId" value={contract.projectId!} />
+                <SubmitButton size="sm" variant="secondary">
+                  {closingDoc?.actFileId ? "Пересоздать акт" : "Сформировать акт"}
+                </SubmitButton>
+              </ActionForm>
             )}
           </div>
           {closingDoc?.error && staff && <p className="mt-2 text-xs text-warning-700">{closingDoc.error}</p>}

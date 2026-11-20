@@ -218,6 +218,12 @@ export async function softDeleteFile(user: SessionUser, fileId: string) {
   await assertCanDownload(user, file);
   if (file.stageVersion?.lockedAt) throw new UserError("Файл входит в согласованную версию и не может быть удалён");
   if (file.uploadedById !== user.id && user.role !== "DIRECTOR" && user.role !== "PROJECT_MANAGER") throw new ForbiddenError();
-  await db.fileAsset.update({ where: { id: fileId }, data: { deletedAt: new Date() } });
+  await db.$transaction([
+    db.fileAsset.update({ where: { id: fileId }, data: { deletedAt: new Date() } }),
+    // Удалённый акт/УПД/счёт отвязывается от документа: вместо мёртвой ссылки снова появляется «Сформировать акт»
+    db.closingDocument.updateMany({ where: { actFileId: fileId }, data: { actFileId: null, actSource: null } }),
+    db.closingDocument.updateMany({ where: { updFileId: fileId }, data: { updFileId: null } }),
+    db.payment.updateMany({ where: { fileId }, data: { fileId: null } }),
+  ]);
   await audit({ actorId: user.id, action: "file.delete", entityType: "FileAsset", entityId: fileId, projectId: file.projectId });
 }
