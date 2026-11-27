@@ -5,7 +5,7 @@ import { db } from "@/lib/db";
 import { ROLE_LABELS, ROLES } from "@/domain/rbac";
 import { inviteUserAction } from "@/app/actions/cabinet";
 import { isPlaceholderEmail } from "@/services/users";
-import { ActionForm, FieldError, SubmitButton } from "@/components/client";
+import { ActionForm, FieldError, SubmitButton, SearchForm } from "@/components/client";
 import { Badge, btnClass, Card, fieldClass, fmtDateTime, PageHeader, Table } from "@/components/ui";
 
 // Список — только строки со ссылкой на карточку пользователя: формы правки на каждую из сотен строк
@@ -38,11 +38,11 @@ export default async function UsersPage({ searchParams }: { searchParams: Promis
               </Link>
             ))}
           </nav>
-          <form className="mb-4 flex gap-2" role="search">
+          <SearchForm className="mb-4 flex gap-2">
             {roleFilter && <input type="hidden" name="role" value={roleFilter} />}
             <input name="q" defaultValue={query} placeholder="Поиск: имя или почта" className={fieldClass} aria-label="Поиск пользователя" />
             <button className={btnClass("secondary", "sm")}>Найти</button>
-          </form>
+          </SearchForm>
           <Table head={["Пользователь", "Роль", "Статус", "Последний вход"]}>
             {users.map((u) => (
               <tr key={u.id} className="align-top hover:bg-steel-50">

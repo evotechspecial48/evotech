@@ -11,6 +11,7 @@ import { projectProgress, type StageCodeT, type StageStatusT } from "@/domain/st
 import { projectScope } from "@/services/scope";
 import { TimerSummary } from "@/components/cabinet/timer-card";
 import { btnClass, Card, EmptyState, fieldClass, PageHeader, Progress, rub, StatusBadge, Table } from "@/components/ui";
+import { SearchForm } from "@/components/client";
 
 const PAGE = 15;
 
@@ -96,7 +97,7 @@ export default async function ProjectsPage({ searchParams }: { searchParams: Pro
           </>
         }
       />
-      <form className="mb-5 grid gap-3 sm:grid-cols-2 lg:grid-cols-[2fr_1fr_1fr_1fr_auto]" role="search">
+      <SearchForm className="mb-5 grid gap-3 sm:grid-cols-2 lg:grid-cols-[2fr_1fr_1fr_1fr_auto]">
         <input name="q" defaultValue={q} placeholder="Поиск: №, название, заказчик" className={fieldClass} aria-label="Поиск" />
         <select name="status" defaultValue={status} className={fieldClass} aria-label="Статус">
           <option value="">Все статусы</option>
@@ -119,7 +120,7 @@ export default async function ProjectsPage({ searchParams }: { searchParams: Pro
           <option value="updated">По последним изменениям</option>
         </select>
         <button className={btnClass("secondary")}>Найти</button>
-      </form>
+      </SearchForm>
       <Card>
         {projects.length === 0 ? (
           <EmptyState title="Проектов нет" text={user.role === "CUSTOMER" ? "Проект появится после подписания договора по заявке." : "Измените фильтры поиска."} />

@@ -9,6 +9,7 @@ import { CUSTOMER_VISIBLE_VERSION } from "@/services/stages";
 import { FileList } from "@/components/cabinet/shared";
 import { btnClass, Card, fieldClass, PageHeader } from "@/components/ui";
 import { COMMERCIAL_FILE_WHERE } from "@/domain/files";
+import { SearchForm } from "@/components/client";
 
 export default async function FilesPage({ searchParams }: { searchParams: Promise<Record<string, string | undefined>> }) {
   const user = await requireUser("files.download");
@@ -34,7 +35,7 @@ export default async function FilesPage({ searchParams }: { searchParams: Promis
   return (
     <>
       <PageHeader title="Файлы и версии" subtitle="Все доступные вам файлы. Скачивание — по временным защищённым ссылкам." />
-      <form className="mb-5 grid gap-3 sm:grid-cols-[2fr_1fr_auto]" role="search">
+      <SearchForm className="mb-5 grid gap-3 sm:grid-cols-[2fr_1fr_auto]">
         <input name="q" defaultValue={q} placeholder="Имя файла" className={fieldClass} aria-label="Поиск по имени" />
         <select name="category" defaultValue={category} className={fieldClass} aria-label="Категория">
           <option value="">Все категории</option>
@@ -47,7 +48,7 @@ export default async function FilesPage({ searchParams }: { searchParams: Promis
             ))}
         </select>
         <button className={btnClass("secondary")}>Найти</button>
-      </form>
+      </SearchForm>
       <Card>
         <FileList files={files} emptyText="Файлов не найдено" />
         {files.some((f) => f.project) && (

@@ -307,3 +307,12 @@ export function AutoRefresh({ active, intervalMs = 2500 }: { active: boolean; in
   }, [active, intervalMs, router]);
   return null;
 }
+
+/** Форма поиска (GET): выбор в выпадающем списке применяется сразу, текст — по Enter или кнопке. */
+export function SearchForm({ className, children }: { className?: string; children: ReactNode }) {
+  return (
+    <form role="search" className={className} onChange={(e) => e.target instanceof HTMLSelectElement && e.currentTarget.requestSubmit()}>
+      {children}
+    </form>
+  );
+}

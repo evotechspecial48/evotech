@@ -7,7 +7,7 @@ import { can } from "@/domain/rbac";
 import { LEAD_FLOW, nextLeadStatus } from "@/domain/lead";
 import { LEAD_SOURCE, LEAD_STATUS } from "@/domain/labels";
 import { leadScope } from "@/services/scope";
-import { ActionForm, SubmitButton } from "@/components/client";
+import { ActionForm, SubmitButton, SearchForm } from "@/components/client";
 import { leadStatusAction } from "@/app/actions/cabinet";
 import { btnClass, Card, EmptyState, fieldClass, fmtDate, LinkButton, PageHeader, StatusBadge, Table } from "@/components/ui";
 
@@ -78,7 +78,7 @@ export default async function LeadsPage({ searchParams }: { searchParams: Promis
   };
 
   const filters = (
-    <form className="mb-5 grid gap-3 sm:grid-cols-2 lg:grid-cols-[2fr_1fr_1fr_1fr_1fr_auto]" role="search">
+    <SearchForm className="mb-5 grid gap-3 sm:grid-cols-2 lg:grid-cols-[2fr_1fr_1fr_1fr_1fr_auto]">
       <input type="hidden" name="view" value={view} />
       <label className="sr-only" htmlFor="q">
         Поиск
@@ -118,7 +118,7 @@ export default async function LeadsPage({ searchParams }: { searchParams: Promis
         <option value="number">По номеру</option>
       </select>
       <button className={btnClass("secondary")}>Применить</button>
-    </form>
+    </SearchForm>
   );
 
   const header = (

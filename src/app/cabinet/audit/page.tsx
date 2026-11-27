@@ -5,6 +5,7 @@ import { db } from "@/lib/db";
 import { AUDIT_LABELS } from "@/lib/audit";
 import { one, pageParam } from "@/lib/page";
 import { btnClass, Card, EmptyState, fieldClass, fmtDateTime, PageHeader, Table } from "@/components/ui";
+import { SearchForm } from "@/components/client";
 
 const PAGE = 50;
 
@@ -21,7 +22,7 @@ export default async function AuditPage({ searchParams }: { searchParams: Promis
   return (
     <>
       <PageHeader title="Журнал действий" subtitle="Критичные действия пользователей и системы. Записи не редактируются." />
-      <form className="mb-5 flex flex-wrap gap-3" role="search">
+      <SearchForm className="mb-5 flex flex-wrap gap-3">
         <select name="action" defaultValue={action} className={`${fieldClass} sm:max-w-xs`} aria-label="Тип события">
           <option value="">Все события</option>
           {groups.map((g) => (
@@ -37,7 +38,7 @@ export default async function AuditPage({ searchParams }: { searchParams: Promis
             Сбросить
           </Link>
         )}
-      </form>
+      </SearchForm>
       <Card>
         {events.length === 0 ? (
           <EmptyState title="Событий нет" />
