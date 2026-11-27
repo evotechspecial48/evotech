@@ -1,7 +1,7 @@
 import { db } from "@/lib/db";
 import { computeTimer } from "@/domain/timer";
 import { holidays } from "./timer";
-import { lastMonths, monthKey, monthRange, projectMonthDate } from "@/domain/months";
+import { contractMonthDate, lastMonths, monthKey, monthRange, projectMonthDate } from "@/domain/months";
 
 export interface Analytics {
   periodDays: number;
@@ -41,8 +41,8 @@ export async function getMonthlyStats(count = 12, now = new Date()): Promise<Mon
   const [leads, lost, contracts, projects, completed, paid] = await Promise.all([
     db.lead.findMany({ where: { createdAt: { gte: since } }, select: { createdAt: true } }),
     db.statusChange.findMany({ where: { entityType: "Lead", toStatus: "lost", createdAt: { gte: since } }, select: { createdAt: true } }),
-    db.contract.findMany({ where: { status: "SIGNED", signedAt: { gte: since }, quickOrderId: null }, select: { signedAt: true, amount: true } }),
-    db.project.findMany({ select: { createdAt: true, contracts: { where: { status: { not: "CANCELLED" } }, select: { signedAt: true } } } }),
+    db.contract.findMany({ where: { status: { not: "CANCELLED" }, signedAt: { not: null }, OR: [{ signedAt: { gte: since } }, { accountingMonth: { in: keys } }], quickOrderId: null }, select: { signedAt: true, accountingMonth: true, amount: true } }),
+    db.project.findMany({ select: { createdAt: true, contracts: { where: { status: { not: "CANCELLED" } }, select: { signedAt: true, accountingMonth: true } } } }),
     db.statusChange.findMany({ where: { entityType: "Project", toStatus: "COMPLETED", createdAt: { gte: since } }, select: { entityId: true, createdAt: true } }),
     db.payment.findMany({ where: { status: "paid", paidAt: { gte: since } }, select: { paidAt: true, amount: true } }),
   ]);
@@ -57,7 +57,7 @@ export async function getMonthlyStats(count = 12, now = new Date()): Promise<Mon
     if (r) r.lost++;
   }
   for (const c of contracts) {
-    const r = at(c.signedAt!);
+    const r = at(contractMonthDate(c)!);
     if (r) {
       r.contracts++;
       r.contractsAmount += c.amount;

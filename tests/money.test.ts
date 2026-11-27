@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { numberToWords, rublesInWords } from "@/domain/money-words";
 import { gostPaymentString } from "@/domain/payment-qr";
-import { lastMonths, monthKey, monthLabel, monthRange, projectMonthDate } from "@/domain/months";
+import { contractMonthDate, lastMonths, monthKey, monthLabel, monthRange, projectMonthDate } from "@/domain/months";
 import { mapInvoiceStatus, mapQrStatus } from "@/lib/payments/tbank-business";
 import { invoiceAmount } from "@/services/invoices";
 
@@ -27,8 +27,16 @@ describe("месяцы", () => {
   });
   it("относит проект к месяцу подписания договора, иначе — к созданию", () => {
     const createdAt = new Date("2026-11-05T10:00:00Z");
-    expect(monthKey(projectMonthDate({ createdAt, contracts: [{ signedAt: new Date("2026-10-01T09:00:00Z") }] }))).toBe("2026-10");
-    expect(monthKey(projectMonthDate({ createdAt, contracts: [{ signedAt: null }] }))).toBe("2026-11");
+    expect(monthKey(projectMonthDate({ createdAt, contracts: [{ signedAt: new Date("2026-10-01T09:00:00Z"), accountingMonth: null }] }))).toBe("2026-10");
+    expect(monthKey(projectMonthDate({ createdAt, contracts: [{ signedAt: null, accountingMonth: null }] }))).toBe("2026-11");
+  });
+  it("переносит договор и проект на выбранный месяц учёта", () => {
+    const createdAt = new Date("2026-11-05T10:00:00Z");
+    const signedAt = new Date("2026-11-18T10:00:00Z");
+    expect(monthKey(contractMonthDate({ signedAt, accountingMonth: "2026-12" })!)).toBe("2026-12");
+    expect(monthKey(projectMonthDate({ createdAt, contracts: [{ signedAt, accountingMonth: "2026-12" }] }))).toBe("2026-12");
+    // без подписания перенос не действует — проект по дате создания
+    expect(monthKey(projectMonthDate({ createdAt, contracts: [{ signedAt: null, accountingMonth: "2026-12" }] }))).toBe("2026-11");
   });
 });
 

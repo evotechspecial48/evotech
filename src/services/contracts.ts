@@ -10,6 +10,7 @@ import type { SessionUser } from "@/lib/auth";
 import { can, ForbiddenError } from "@/domain/rbac";
 import { checksum, renderTemplate } from "@/domain/spec";
 import { rublesInWords } from "@/domain/money-words";
+import { isMonthKey } from "@/domain/months";
 import { loadLeadAccess } from "./scope";
 import { inviteUser } from "./users";
 
@@ -255,13 +256,14 @@ export async function reviseContract(user: SessionUser, contractId: string, body
   await notify([contract.customerId], "approval.pending", `Договор ${contract.number} обновлён (версия ${version})`, "Ознакомьтесь с актуальной редакцией и подтвердите её.", `/cabinet/contracts/${contractId}`);
 }
 
-/** Отметка «Редакция ранее выполненного проекта» — договор не входит в бонус менеджера. */
-export async function setContractRevision(user: SessionUser, contractId: string, isRevision: boolean) {
+/** Учёт договора: отметка «Редакция» (не входит в бонус менеджера) и месяц учёта (перенос; пусто — месяц подписания). */
+export async function setContractRevision(user: SessionUser, contractId: string, isRevision: boolean, accountingMonth: string | null) {
   if (!can(user.role, "contracts.manage")) throw new ForbiddenError();
+  if (accountingMonth && !isMonthKey(accountingMonth)) throw new UserError("Выберите месяц учёта");
   const contract = await db.contract.findUnique({ where: { id: contractId }, select: { id: true } });
   if (!contract) throw new NotFoundError("Договор");
-  await db.contract.update({ where: { id: contractId }, data: { isRevision } });
-  await audit({ actorId: user.id, action: "contract.revision", entityType: "Contract", entityId: contractId, meta: { isRevision } });
+  await db.contract.update({ where: { id: contractId }, data: { isRevision, accountingMonth } });
+  await audit({ actorId: user.id, action: "contract.revision", entityType: "Contract", entityId: contractId, meta: { isRevision, accountingMonth } });
 }
 
 /**

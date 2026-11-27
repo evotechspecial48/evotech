@@ -624,6 +624,8 @@ model Contract {
   sbisSentAt     DateTime?
   // Редакция ранее выполненного проекта — не входит в бонус менеджера (3%)
   isRevision     Boolean        @default(false)
+  // Месяц учёта «ГГГГ-ММ», если работа по договору идёт не в месяце подписания (перенос, как листы таблицы учёта)
+  accountingMonth String?
   // Готовый договор, загруженный файлом (Word/PDF), — показывается вместо текста по шаблону
   fileId         String?
   createdAt      DateTime       @default(now())

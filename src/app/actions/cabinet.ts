@@ -482,7 +482,7 @@ export async function sendSbisAction(_: ActionState, fd: FormData): Promise<Acti
 export async function contractRevisionAction(_: ActionState, fd: FormData): Promise<ActionState> {
   return runAction(async () => {
     const user = await actor("contracts.manage");
-    await contracts.setContractRevision(user, str(fd, "contractId"), fd.get("isRevision") === "on");
+    await contracts.setContractRevision(user, str(fd, "contractId"), fd.get("isRevision") === "on", str(fd, "accountingMonth", 7) || null);
     return { ok: true, message: "Сохранено" };
   });
 }

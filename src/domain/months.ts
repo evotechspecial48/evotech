@@ -36,8 +36,15 @@ export function lastMonths(n: number, now = new Date()): string[] {
   return out;
 }
 
-/** Дата, по которой проект относится к месяцу: подписание договора, иначе создание проекта. */
-export function projectMonthDate(p: { createdAt: Date; contracts: { signedAt: Date | null }[] }): Date {
-  const signed = p.contracts.map((c) => c.signedAt).filter((d): d is Date => !!d).sort((a, b) => a.getTime() - b.getTime());
-  return signed[0] ?? p.createdAt;
+type MonthContract = { signedAt: Date | null; accountingMonth: string | null };
+
+/** Дата, по которой договор относится к месяцу: начало перенесённого месяца учёта, иначе подписание. */
+export function contractMonthDate(c: MonthContract): Date | null {
+  return c.accountingMonth && isMonthKey(c.accountingMonth) ? monthRange(c.accountingMonth).from : c.signedAt;
+}
+
+/** Дата, по которой проект относится к месяцу: первый подписанный договор (с учётом переноса), иначе создание проекта. */
+export function projectMonthDate(p: { createdAt: Date; contracts: MonthContract[] }): Date {
+  const first = p.contracts.filter((c) => c.signedAt).sort((a, b) => a.signedAt!.getTime() - b.signedAt!.getTime())[0];
+  return first ? contractMonthDate(first)! : p.createdAt;
 }

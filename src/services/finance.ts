@@ -4,7 +4,7 @@ import { UserError } from "@/lib/errors";
 import type { SessionUser } from "@/lib/auth";
 import { ForbiddenError } from "@/domain/rbac";
 import { computeFinance, type FinanceRow } from "@/domain/finance";
-import { isMonthKey, lastMonths, monthKey, monthRange, projectMonthDate } from "@/domain/months";
+import { contractMonthDate, isMonthKey, lastMonths, monthKey, monthRange, projectMonthDate } from "@/domain/months";
 
 /** fact — месяц взят из таблицы учёта (лист «Проекты»), а не рассчитан. */
 export type FinanceMonthRow = FinanceRow & { month: string; fact: boolean };
@@ -35,12 +35,12 @@ export async function financeFor(keys: string[]): Promise<FinanceMonthRow[]> {
   const from = monthRange(keys[0]).from;
   const [contracts, projects, salesManagers, manual] = await Promise.all([
     db.contract.findMany({
-      where: { status: "SIGNED", signedAt: { gte: from } },
-      select: { amount: true, signedAt: true, isRevision: true, lead: { select: { managerId: true } }, project: { select: { salesManagerId: true } } },
+      where: { status: { not: "CANCELLED" }, signedAt: { not: null }, OR: [{ signedAt: { gte: from } }, { accountingMonth: { in: keys } }] },
+      select: { amount: true, signedAt: true, accountingMonth: true, isRevision: true, lead: { select: { managerId: true } }, project: { select: { salesManagerId: true } } },
     }),
     db.project.findMany({
       where: { members: { some: { fee: { not: null } } } },
-      select: { createdAt: true, contracts: { where: { status: { not: "CANCELLED" } }, select: { signedAt: true } }, members: { select: { fee: true } } },
+      select: { createdAt: true, contracts: { where: { status: { not: "CANCELLED" } }, select: { signedAt: true, accountingMonth: true } }, members: { select: { fee: true } } },
     }),
     db.user.findMany({ where: { role: "SALES_MANAGER", status: { not: "BLOCKED" } }, select: { id: true } }),
     db.financeMonth.findMany({ where: { month: { in: keys } } }),
@@ -49,7 +49,7 @@ export async function financeFor(keys: string[]): Promise<FinanceMonthRow[]> {
   const revenue = new Map<string, number>();
   const managerBase = new Map<string, Map<string, number>>(); // месяц → менеджер → база
   for (const c of contracts) {
-    const m = monthKey(c.signedAt!);
+    const m = monthKey(contractMonthDate(c)!);
     revenue.set(m, (revenue.get(m) ?? 0) + c.amount);
     const managerId = c.project?.salesManagerId ?? c.lead?.managerId;
     if (managerId && !c.isRevision) {
@@ -120,7 +120,7 @@ export async function getSalary(user: SessionUser, count = 6, now = new Date()):
   if (user.role === "DESIGNER") {
     const members = await db.projectMember.findMany({
       where: { userId: user.id, fee: { not: null } },
-      select: { fee: true, project: { select: { createdAt: true, contracts: { where: { status: { not: "CANCELLED" } }, select: { signedAt: true } } } } },
+      select: { fee: true, project: { select: { createdAt: true, contracts: { where: { status: { not: "CANCELLED" } }, select: { signedAt: true, accountingMonth: true } } } } },
     });
     const by = new Map<string, { sum: number; n: number }>();
     for (const m of members) {
@@ -131,13 +131,13 @@ export async function getSalary(user: SessionUser, count = 6, now = new Date()):
     return keys.map((month) => ({ month, amount: by.get(month)?.sum ?? 0, basis: `проектов: ${by.get(month)?.n ?? 0}` }));
   }
   const contracts = await db.contract.findMany({
-    where: { status: "SIGNED", signedAt: { gte: from } },
-    select: { amount: true, signedAt: true, isRevision: true, lead: { select: { managerId: true } }, project: { select: { salesManagerId: true } } },
+    where: { status: { not: "CANCELLED" }, signedAt: { not: null }, OR: [{ signedAt: { gte: from } }, { accountingMonth: { in: keys } }] },
+    select: { amount: true, signedAt: true, accountingMonth: true, isRevision: true, lead: { select: { managerId: true } }, project: { select: { salesManagerId: true } } },
   });
   const revenue = new Map<string, number>();
   const own = new Map<string, number>();
   for (const c of contracts) {
-    const k = monthKey(c.signedAt!);
+    const k = monthKey(contractMonthDate(c)!);
     revenue.set(k, (revenue.get(k) ?? 0) + c.amount);
     if (!c.isRevision && (c.project?.salesManagerId ?? c.lead?.managerId) === user.id) own.set(k, (own.get(k) ?? 0) + c.amount);
   }

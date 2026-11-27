@@ -4,6 +4,7 @@ import { requireUser } from "@/lib/auth";
 import { db } from "@/lib/db";
 import { can } from "@/domain/rbac";
 import { CONTRACT_STATUS } from "@/domain/labels";
+import { lastMonths, monthKey, monthLabel } from "@/domain/months";
 import { contractCancelAction, contractReviseAction, contractRevisionAction, deleteContractAction, sendSbisAction } from "@/app/actions/cabinet";
 import { sbis } from "@/lib/edo/sbis";
 import { ContractSign } from "@/components/cabinet/contract-sign";
@@ -148,6 +149,17 @@ export default async function ContractPage({ params, searchParams }: { params: P
                   <input type="checkbox" name="isRevision" defaultChecked={contract.isRevision} className="mt-0.5" />
                   <span>Редакция ранее выполненного проекта — не входит в бонус менеджера (3%)</span>
                 </label>
+                <label className="block text-sm">
+                  <span className="mb-1 block">Месяц учёта — проект, выручка и оплата проектировщикам попадают в этот месяц</span>
+                  <select name="accountingMonth" defaultValue={contract.accountingMonth ?? ""} className={fieldClass}>
+                    <option value="">{contract.signedAt ? `По дате подписания (${monthLabel(monthKey(contract.signedAt))})` : "По дате подписания"}</option>
+                    {accountingMonths(contract.signedAt ?? contract.createdAt, contract.accountingMonth).map((m) => (
+                      <option key={m} value={m}>
+                        {monthLabel(m)}
+                      </option>
+                    ))}
+                  </select>
+                </label>
                 <SubmitButton size="sm" variant="secondary">
                   Сохранить
                 </SubmitButton>
@@ -212,4 +224,10 @@ export default async function ContractPage({ params, searchParams }: { params: P
       </div>
     </>
   );
+}
+
+/** Месяцы для переноса: от месяца до подписания до трёх месяцев после; сохранённый — всегда в списке. */
+function accountingMonths(base: Date, saved: string | null): string[] {
+  const months = lastMonths(5, new Date(base.getTime() + 100 * 86400_000)).reverse();
+  return saved && !months.includes(saved) ? [...months, saved].sort() : months;
 }

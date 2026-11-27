@@ -38,7 +38,7 @@ export default async function ProjectsPage({ searchParams }: { searchParams: Pro
         // Руководитель у всех проектов один — в списке показываются проектировщики
         members: { select: { userId: true, fee: true, advance: true, user: { select: { name: true } } }, orderBy: { createdAt: "asc" } },
         stages: { select: { code: true, status: true } },
-        contracts: { where: { status: { not: "CANCELLED" } }, select: { signedAt: true, amount: true, number: true }, orderBy: { createdAt: "asc" } },
+        contracts: { where: { status: { not: "CANCELLED" } }, select: { signedAt: true, accountingMonth: true, amount: true, number: true }, orderBy: { createdAt: "asc" } },
       },
       orderBy: { updatedAt: "desc" },
     })
