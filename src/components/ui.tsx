@@ -57,7 +57,8 @@ export function StatusBadge({ map, value }: { map: Record<string, { label: strin
 
 export function Card({ children, className, title, actions, id }: { children: ReactNode; className?: string; title?: ReactNode; actions?: ReactNode; id?: string }) {
   return (
-    <section id={id} className={cx("rounded-[var(--radius-card)] border border-line bg-surface shadow-[var(--shadow-card)]", className)}>
+    // min-w-0: в сетке карточка не раздвигает колонку шире экрана (иначе на телефоне страница уменьшается)
+    <section id={id} className={cx("min-w-0 rounded-[var(--radius-card)] border border-line bg-surface shadow-[var(--shadow-card)]", className)}>
       {(title || actions) && (
         <header className="flex flex-wrap items-center justify-between gap-3 border-b border-line px-5 py-3.5">
           {title && <h2 className="text-base font-semibold text-ink">{title}</h2>}
