@@ -450,7 +450,7 @@ export async function issueInvoiceAction(_: ActionState, fd: FormData): Promise<
     const user = await actor();
     const kind = (["prepay", "final", "custom"] as const).find((k) => k === str(fd, "kind")) ?? "prepay";
     const method = str(fd, "method") === "sbp" ? "sbp" : "invoice";
-    const p = await invoices.issueContractPayment(user, { contractId: str(fd, "contractId"), kind, method, amount: num(fd, "amount") });
+    const p = await invoices.issueContractPayment(user, { contractId: str(fd, "contractId"), kind, method, amount: num(fd, "amount"), payerName: str(fd, "payerName", 300), payerAddress: str(fd, "payerAddress", 500) });
     return { ok: true, message: method === "sbp" ? "QR-ссылка СБП выставлена, заказчик получил уведомление" : `Счёт № ${p.number} выставлен, заказчик получил уведомление` };
   });
 }

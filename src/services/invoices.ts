@@ -39,7 +39,15 @@ export function invoiceAmount(kind: InvoiceKind, contractAmount: number, paidRub
   return Math.round((custom ?? 0) * 100) / 100;
 }
 
-export async function issueContractPayment(user: SessionUser, input: { contractId: string; kind: InvoiceKind; method: InvoiceMethod; amount?: number | null }) {
+/** Покупатель в счёте: организация заказчика (наименование и адрес из формы счёта сохраняются в её карточку), а не контактное лицо. */
+async function payerCompany(customer: { name: string; companyId: string | null; company: { name: string; inn: string | null; kpp: string | null; legalAddress: string | null } | null }, input: { name?: string; address?: string }) {
+  const c = customer.company;
+  const data = { name: input.name?.trim() || c?.name || customer.name, legalAddress: input.address?.trim() || c?.legalAddress || null };
+  if (customer.companyId) await db.company.update({ where: { id: customer.companyId }, data });
+  return { ...data, inn: c?.inn ?? null, kpp: c?.kpp ?? null };
+}
+
+export async function issueContractPayment(user: SessionUser, input: { contractId: string; kind: InvoiceKind; method: InvoiceMethod; amount?: number | null; payerName?: string; payerAddress?: string }) {
   if (!canIssueInvoices(user)) throw new ForbiddenError("Выставлять счета может менеджер, руководитель проекта или директор");
   const contract = await db.contract.findUnique({
     where: { id: input.contractId },
@@ -82,7 +90,9 @@ export async function issueContractPayment(user: SessionUser, input: { contractI
   try {
     if (input.method === "invoice") {
       const due = new Date(Date.now() + DUE_DAYS * 86400_000);
-      const payer = { name: customer.company?.name ?? customer.name, inn: customer.company?.inn ?? undefined, kpp: customer.company?.kpp ?? undefined };
+      const company = await payerCompany(customer, { name: input.payerName, address: input.payerAddress });
+      // Т-Бизнес печатает «Покупатель: <name>, ИНН, КПП» — адреса в API нет, поэтому он идёт в наименование
+      const payer = { name: [company.name, company.legalAddress].filter(Boolean).join(", "), inn: company.inn ?? undefined, kpp: company.kpp ?? undefined };
       const res = await bank.createInvoice({
         invoiceNumber: String(payment.number),
         dueDate: toDateStr(due),
@@ -99,7 +109,7 @@ export async function issueContractPayment(user: SessionUser, input: { contractI
           number: payment.number,
           date: new Date(),
           requisites: r,
-          payer: { name: payer.name, inn: payer.inn, kpp: payer.kpp, address: customer.company?.legalAddress },
+          payer: { name: company.name, inn: payer.inn, kpp: payer.kpp, address: company.legalAddress },
           basis: `Договор подряда № ${contract.number}`,
           items: [{ name: `${KIND_LABEL[input.kind]}: ${subject}`, qty: 1, unit: "усл.", price: amount }],
           purpose,

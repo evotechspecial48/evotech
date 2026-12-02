@@ -31,6 +31,11 @@ export async function ContractPayments({
   const bankConnected = tbankBusiness().name === "tbank-business";
   const paid = payments.filter((p) => p.status === "paid").reduce((s, p) => s + p.amount, 0) / 100;
   const r = await companyRequisites();
+  const own = staff ? await db.contract.findUnique({ where: { id: contract.id }, select: { customerId: true, lead: { select: { companyName: true } } } }) : null;
+  const payer = own ? await db.user.findUnique({ where: { id: own.customerId }, select: { name: true, company: true } }) : null;
+  const payerCompany = payer?.company;
+  // В карточке организации бывает записано ФИО контакта — тогда предлагается организация из заявки
+  const payerName = payerCompany?.name && payerCompany.name !== payer?.name ? payerCompany.name : (own?.lead?.companyName ?? payerCompany?.name ?? "");
   const shown = payments.filter((p) => staff || p.status !== "failed").sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime());
   const qr = Object.fromEntries(
     await Promise.all(
@@ -161,7 +166,13 @@ export async function ContractPayments({
               </option>
             </select>
             <input name="amount" type="number" min={1} step="0.01" placeholder="Сумма для «произвольной», ₽" className={fieldClass} aria-label="Произвольная сумма" />
+            <input name="payerName" required defaultValue={payerName} placeholder="Покупатель: ООО «Название»" className={`${fieldClass} sm:col-span-2`} aria-label="Наименование покупателя" />
+            <input name="payerAddress" defaultValue={payerCompany?.legalAddress ?? ""} placeholder="Юридический адрес покупателя" className={`${fieldClass} sm:col-span-2`} aria-label="Юридический адрес покупателя" />
           </div>
+          <p className="text-xs text-muted">
+            В счёте: «Покупатель: наименование, адрес{payerCompany?.inn ? `, ИНН ${payerCompany.inn}` : ""}{payerCompany?.kpp ? `, КПП ${payerCompany.kpp}` : ""}». Наименование и адрес сохраняются в карточку заказчика.
+            {!payerCompany?.inn && " ИНН не указан — добавьте его в реквизитах заказчика в проекте."}
+          </p>
           {!bankConnected && (
             <Alert tone="info">
               Т-Бизнес не подключён: счёт формируется по реквизитам ИП, оплату отмечаете вручную после поступления на расчётный счёт. После подключения токена T-API счёт выставляется в банке, приходит
