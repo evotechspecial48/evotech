@@ -11,6 +11,7 @@ import { audit } from "@/lib/audit";
 import { createLead } from "@/services/leads";
 import { checkLeadFiles, saveLeadFiles } from "@/services/files";
 import { acceptInvite, authenticate, registerCustomer, requestPasswordReset, resetPassword, verifyEmail } from "@/services/users";
+import { recordConsents } from "@/services/consents";
 
 const SOURCES: LeadSource[] = ["site_form", "site_calculator", "site_contact"];
 
@@ -32,7 +33,7 @@ async function utmFromCookie(): Promise<Record<string, string> | null> {
 /** Публичная заявка: honeypot, минимальное время заполнения, лимит по IP, согласие на обработку ПДн. */
 export async function submitLeadAction(_: ActionState, fd: FormData): Promise<ActionState> {
   return runAction(async () => {
-    const { ip } = await clientInfo();
+    const { ip, userAgent } = await clientInfo();
     if (str(fd, "website")) return { ok: true, message: "Спасибо! Заявка отправлена." }; // бот — молча игнорируем
     const startedAt = Number(str(fd, "ts"));
     if (startedAt && Date.now() - startedAt < 2500) throw new UserError("Форма отправлена слишком быстро. Попробуйте ещё раз.");
@@ -62,6 +63,7 @@ export async function submitLeadAction(_: ActionState, fd: FormData): Promise<Ac
       user?.role === "CUSTOMER" ? user : null,
       ip,
     );
+    await recordConsents(["pd"], { leadId: lead.id, userId: user?.id, ip, userAgent });
     const saved = files.length ? await saveLeadFiles(lead.id, files, ip) : 0;
     // Страница благодарности — цели Метрики «отправка формы» и «загрузка ТЗ»
     return { ok: true, message: `Заявка №${lead.number} принята.`, data: { redirect: `/spasibo?n=${lead.number}&s=${lead.source}${saved ? "&f=1" : ""}` } };
@@ -102,6 +104,7 @@ export async function registerAction(_: ActionState, fd: FormData): Promise<Acti
       },
       ip,
     );
+    await recordConsents(["pd"], { userId: user.id, ip, userAgent });
     await createSession(user.id, ip, userAgent);
   });
   if (res?.ok) {
@@ -133,6 +136,7 @@ export async function acceptInviteAction(_: ActionState, fd: FormData): Promise<
   const res = await runAction(async () => {
     const { ip, userAgent } = await clientInfo();
     const user = await acceptInvite(str(fd, "token"), String(fd.get("password") ?? ""), fd.get("consent") === "on");
+    await recordConsents(["pd"], { userId: user.id, ip, userAgent });
     await createSession(user.id, ip, userAgent);
   });
   if (res?.ok) redirect("/cabinet");

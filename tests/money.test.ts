@@ -145,3 +145,13 @@ describe("сквозная нумерация договоров, как в та
     expect(contractSeq("535(2)")).toBeNull();
   });
 });
+
+describe("ИНН плательщика в счёте быстрого заказа", () => {
+  it("принимает 10 и 12 цифр, отклоняет прочее", async () => {
+    const { isInn } = await import("@/services/invoices");
+    expect(isInn("4813038800")).toBe(true);
+    expect(isInn("481303880005")).toBe(true);
+    expect(isInn("48130388")).toBe(false);
+    expect(isInn("48130388000a")).toBe(false);
+  });
+});

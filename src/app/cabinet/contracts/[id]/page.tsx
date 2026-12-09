@@ -66,7 +66,7 @@ export default async function ContractPage({ params, searchParams }: { params: P
           )}
           {isOwner && contract.status === "AWAITING_SIGNATURE" && (
             <Card title="Подписание">
-              <ContractSign contractId={contract.id} version={current.version} back={contract.quickOrder ? `/cabinet/quick-orders/${contract.quickOrder.id}` : undefined} />
+              <ContractSign contractId={contract.id} version={current.version} back={contract.quickOrder ? `/cabinet/quick-orders/${contract.quickOrder.id}` : undefined} offer={!!contract.quickOrder} />
             </Card>
           )}
           {accepted && (

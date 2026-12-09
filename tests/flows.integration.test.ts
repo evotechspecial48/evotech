@@ -19,6 +19,8 @@ import { buildUpdXml, toCp1251 } from "@/lib/edo/upd";
 import { monthRange } from "@/domain/months";
 import { loadProjectAccess } from "@/services/scope";
 import { stageAction, uploadVersion, verifyVersionIntegrity } from "@/services/stages";
+
+const ALL_AGREED = { contract: true, pd: true, pep: true, offer: true };
 import { assertCanDownload, checkLeadFiles, saveGenerated, saveLeadFiles, softDeleteFile } from "@/services/files";
 import { createQuickOrder, selectVariant, archiveAccess } from "@/services/quick-orders";
 import { createQuickOrderPayment, handlePaymentNotification, simulateMockBank } from "@/services/payments";
@@ -95,9 +97,9 @@ describe.skipIf(!enabled)("Сквозные сценарии", () => {
 
     await expect(requestContractOtp(stranger, contract.id)).rejects.toBeInstanceOf(ForbiddenError);
     await requestContractOtp(customer, contract.id);
-    await expect(acceptContract(customer, contract.id, "000000", true, "1.1.1.1", "ua")).rejects.toBeInstanceOf(UserError);
-    await expect(acceptContract(customer, contract.id, await lastOtp("cust@t.ru"), false, "1.1.1.1", "ua")).rejects.toBeInstanceOf(UserError); // без согласия
-    await acceptContract(customer, contract.id, await lastOtp("cust@t.ru"), true, "1.1.1.1", "ua");
+    await expect(acceptContract(customer, contract.id, "000000", ALL_AGREED, "1.1.1.1", "ua")).rejects.toBeInstanceOf(UserError);
+    await expect(acceptContract(customer, contract.id, await lastOtp("cust@t.ru"), { ...ALL_AGREED, contract: false }, "1.1.1.1", "ua")).rejects.toBeInstanceOf(UserError); // без согласия
+    await acceptContract(customer, contract.id, await lastOtp("cust@t.ru"), ALL_AGREED, "1.1.1.1", "ua");
     // Подписание в кабинете переводит заявку в «Договор подписан»
     expect((await db.lead.findUniqueOrThrow({ where: { id: lead.id } })).status).toBe("contract_signed");
     const acc = await db.contractAcceptance.findFirstOrThrow({ where: { contractId: contract.id } });
@@ -127,7 +129,7 @@ describe.skipIf(!enabled)("Сквозные сценарии", () => {
     await expect(createSpecification(sales, lead.id, parent.id, 50000, 10)).rejects.toBeInstanceOf(UserError); // по заявке уже есть
 
     await requestContractOtp(customer, spec.id);
-    await acceptContract(customer, spec.id, await lastOtp("cust@t.ru"), true, null, null);
+    await acceptContract(customer, spec.id, await lastOtp("cust@t.ru"), ALL_AGREED, null, null);
     const p = await convertLeadToProject(sales, lead.id, pm.id);
     expect((await db.contract.findUniqueOrThrow({ where: { id: spec.id } })).projectId).toBe(p.id);
 
@@ -223,7 +225,7 @@ describe.skipIf(!enabled)("Сквозные сценарии", () => {
 
     const contract = await db.contract.findUniqueOrThrow({ where: { quickOrderId: qo.id } });
     await requestContractOtp(customer, contract.id);
-    await acceptContract(customer, contract.id, await lastOtp("cust@t.ru"), true, null, null);
+    await acceptContract(customer, contract.id, await lastOtp("cust@t.ru"), ALL_AGREED, null, null);
     const { paymentUrl } = await createQuickOrderPayment(customer, qo.id);
     expect(paymentUrl).toContain("/pay/mock/");
     // Повторный запрос возвращает тот же платёж (идемпотентность)
@@ -281,7 +283,7 @@ describe.skipIf(!enabled)("Сквозные сценарии", () => {
     await db.user.update({ where: { id: cust.id }, data: { status: "ACTIVE" } });
     const custUser = cust as unknown as SessionUser;
     await requestContractOtp(custUser, contract.id);
-    await acceptContract(custUser, contract.id, await lastOtp("manual@t.ru"), true, null, null);
+    await acceptContract(custUser, contract.id, await lastOtp("manual@t.ru"), ALL_AGREED, null, null);
     expect((await db.timer.findUniqueOrThrow({ where: { projectId: project.id } })).state).toBe("running");
 
     // Команда и оплата одним сохранением: приглашённый (ещё не входивший) проектировщик назначается сразу с оплатой

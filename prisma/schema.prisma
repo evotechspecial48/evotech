@@ -946,3 +946,19 @@ model MetrikaConversion {
   @@unique([leadId, goal])
   @@index([sentAt])
 }
+
+/// Факт согласия пользователя (152-ФЗ ст. 9 ч. 3: доказать согласие обязан оператор): вид, редакция документа, когда и откуда.
+model Consent {
+  id         String   @id @default(cuid())
+  /// pd — обработка персональных данных, pep — соглашение о простой электронной подписи, offer — оферта быстрых заказов
+  kind       String
+  version    String
+  userId     String?
+  leadId     String?
+  contractId String?
+  ip         String?
+  userAgent  String?
+  createdAt  DateTime @default(now())
+
+  @@index([userId])
+}

@@ -1,11 +1,14 @@
 "use client";
 
 import { contractAcceptAction, contractOtpAction } from "@/app/actions/cabinet";
+import Link from "next/link";
+import { CONSENT_DOCS, type ConsentKind } from "@/domain/consents";
 import { ActionForm, FieldError, SubmitButton } from "../client";
 import { fieldClass } from "../ui";
 
 /** Подписание простой электронной подписью: согласие + одноразовый код из письма. */
-export function ContractSign({ contractId, version, back }: { contractId: string; version: number; back?: string }) {
+export function ContractSign({ contractId, version, back, offer }: { contractId: string; version: number; back?: string; offer?: boolean }) {
+  const docs: ConsentKind[] = offer ? ["offer", "pep", "pd"] : ["pep", "pd"];
   return (
     <div className="space-y-4">
       <ActionForm action={contractOtpAction}>
@@ -23,6 +26,21 @@ export function ContractSign({ contractId, version, back }: { contractId: string
           <input type="checkbox" name="agree" className="mt-1 size-4 accent-accent-600" />
           <span>Я ознакомился(-ась) с редакцией {version} договора и принимаю его условия</span>
         </label>
+        <FieldError name="agree" />
+        {docs.map((k) => (
+          <div key={k}>
+            <label className="flex items-start gap-2 text-sm">
+              <input type="checkbox" name={k} className="mt-1 size-4 accent-accent-600" />
+              <span>
+                {k === "pd" ? "Даю согласие на" : "Принимаю"}{" "}
+                <Link href={CONSENT_DOCS[k].href} target="_blank" className="text-accent-700 underline">
+                  {CONSENT_DOCS[k].label}
+                </Link>
+              </span>
+            </label>
+            <FieldError name={k} />
+          </div>
+        ))}
         <div>
           <label htmlFor="code" className="mb-1 block text-xs text-muted">
             Код из письма

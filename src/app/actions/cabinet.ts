@@ -429,7 +429,7 @@ export async function contractAcceptAction(_: ActionState, fd: FormData): Promis
   return runAction(async () => {
     const user = await actor("contracts.accept");
     const { ip, userAgent } = await clientInfo();
-    await contracts.acceptContract(user, str(fd, "contractId"), str(fd, "code", 10), fd.get("agree") === "on", ip, userAgent);
+    await contracts.acceptContract(user, str(fd, "contractId"), str(fd, "code", 10), { contract: fd.get("agree") === "on", pd: fd.get("pd") === "on", pep: fd.get("pep") === "on", offer: fd.get("offer") === "on" }, ip, userAgent);
     const back = str(fd, "back");
     return { ok: true, message: "Договор подтверждён", data: back ? { redirect: back } : undefined };
   });
@@ -546,8 +546,23 @@ export async function contractCancelAction(_: ActionState, fd: FormData): Promis
 export async function payQuickOrderAction(_: ActionState, fd: FormData): Promise<ActionState> {
   return runAction(async () => {
     const user = await actor("payments.pay");
-    const { paymentUrl } = await payments.createQuickOrderPayment(user, str(fd, "quickOrderId"));
-    return { ok: true, data: { redirect: paymentUrl } };
+    const { paymentUrl, qr } = await payments.createQuickOrderPayment(user, str(fd, "quickOrderId"));
+    // QR СБП показывается на странице заказа; платёжная форма (эквайринг, тест) — переход
+    return qr ? { ok: true, message: "QR-код для оплаты готов" } : { ok: true, data: { redirect: paymentUrl } };
+  });
+}
+
+export async function quickOrderInvoiceAction(_: ActionState, fd: FormData): Promise<ActionState> {
+  return runAction(async () => {
+    const user = await actor("payments.pay");
+    const p = await invoices.issueQuickOrderInvoice(user, {
+      quickOrderId: str(fd, "quickOrderId"),
+      payerName: str(fd, "payerName", 300),
+      payerInn: str(fd, "payerInn", 20),
+      payerKpp: str(fd, "payerKpp", 20),
+      payerAddress: str(fd, "payerAddress", 500),
+    });
+    return { ok: true, message: `Счёт № ${p.number} сформирован` };
   });
 }
 

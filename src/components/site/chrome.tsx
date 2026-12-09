@@ -131,6 +131,16 @@ export function SiteFooter() {
               </Link>
             </li>
             <li>
+              <Link href="/offer" className="hover:text-white">
+                Оферта «Быстрый заказ»
+              </Link>
+            </li>
+            <li>
+              <Link href="/pep" className="hover:text-white">
+                Соглашение о простой электронной подписи
+              </Link>
+            </li>
+            <li>
               <Link href="/zayavka" className="hover:text-white">
                 Оставить заявку
               </Link>

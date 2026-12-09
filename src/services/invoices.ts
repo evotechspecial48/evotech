@@ -217,3 +217,69 @@ export async function cancelInvoice(user: SessionUser, paymentId: string) {
   if (payment.status !== "pending") throw new UserError("Отменить можно только неоплаченный счёт");
   await applyPaymentState(payment, "cancelled", "manual-cancel", user.id);
 }
+
+/** ИНН: 10 цифр (организация) или 12 (ИП, физлицо). */
+export const isInn = (v: string) => /^(\d{10}|\d{12})$/.test(v);
+
+/**
+ * Счёт по быстрому заказу: заказчик сам вписывает реквизиты плательщика, сумма — стоимость заказа.
+ * Доступен после подтверждения договора; повторный запрос с теми же реквизитами возвращает действующий счёт.
+ */
+export async function issueQuickOrderInvoice(user: SessionUser, input: { quickOrderId: string; payerName: string; payerInn: string; payerKpp?: string; payerAddress: string }) {
+  const qo = await db.quickOrder.findUnique({
+    where: { id: input.quickOrderId },
+    include: { contract: { include: { acceptances: { include: { version: true } } } }, payments: true },
+  });
+  if (!qo) throw new NotFoundError("Заказ");
+  if (qo.customerId !== user.id) throw new ForbiddenError("Счёт может запросить только заказчик");
+  const { canPay } = await import("@/domain/access");
+  const accepted = qo.contract?.acceptances.map((a) => a.version.version).sort((a, b) => b - a)[0] ?? null;
+  const gate = canPay({ contractStatus: qo.contract?.status ?? null, acceptedVersion: accepted, currentVersion: qo.contract?.currentVersion ?? null, alreadyPaid: qo.payments.some((p) => p.status === "paid") });
+  if (!gate.ok) throw new UserError(gate.reasons.join(". "));
+  if (!qo.price) throw new UserError("Стоимость заказа не определена");
+
+  const name = input.payerName.trim();
+  const inn = input.payerInn.replace(/\s/g, "");
+  const kpp = input.payerKpp?.replace(/\s/g, "") || undefined;
+  const address = input.payerAddress.trim();
+  const errors: Record<string, string> = {};
+  if (name.length < 3) errors.payerName = "Укажите наименование плательщика";
+  if (!isInn(inn)) errors.payerInn = "ИНН — 10 или 12 цифр";
+  if (kpp && !/^\d{9}$/.test(kpp)) errors.payerKpp = "КПП — 9 цифр";
+  if (address.length < 5) errors.payerAddress = "Укажите юридический адрес";
+  if (Object.keys(errors).length) throw new UserError("Проверьте реквизиты", errors);
+
+  const amountKop = qo.price * 100;
+  const contract = qo.contract!;
+  const reusable = qo.payments.find((p) => p.status === "pending" && p.provider === "tbank-invoice" && p.amount === amountKop && p.fileId && p.expiresAt && p.expiresAt > new Date() && p.description.includes(`ИНН ${inn}`));
+  if (reusable) return reusable;
+
+  const r = await companyRequisites();
+  const subject = `быстрый заказ № ${qo.number}`;
+  const purpose = `Оплата по договору-оферте № ${contract.number}, ${subject}, плательщик ИНН ${inn}. НДС не облагается`;
+  const bank = tbankBusiness();
+  const orderId = `QI${qo.number}-${randomToken(4)}`;
+  const payment = await db.payment.create({
+    data: { orderId, idempotencyKey: `${qo.id}:${orderId}`, provider: "tbank-invoice", kind: "quick_order", amount: amountKop, description: purpose, testMode: bank.testMode, contractId: contract.id, quickOrderId: qo.id, payerId: user.id },
+  });
+  try {
+    const due = new Date(Date.now() + DUE_DAYS * 86400_000);
+    const items = [{ name: `Проектные работы: ${subject} (договор № ${contract.number})`, price: qo.price, amount: 1, unit: "усл." }];
+    // Т-Бизнес печатает «Покупатель: <name>, ИНН, КПП» — адреса в API нет, поэтому он идёт в наименование
+    const res = await bank.createInvoice({ invoiceNumber: String(payment.number), dueDate: toDateStr(due), accountNumber: r.account || undefined, payer: { name: `${name}, ${address}`, inn, kpp }, items, email: user.email, purpose });
+    const pdf =
+      (res.pdfUrl ? await bank.downloadPdf(res.pdfUrl) : null) ??
+      (await invoicePdf({ number: payment.number, date: new Date(), requisites: r, payer: { name, inn, kpp, address }, basis: `Договор-оферта № ${contract.number}`, items: [{ name: items[0].name, qty: 1, unit: "усл.", price: qo.price }], purpose }));
+    const file = await saveGenerated(pdf, `Счёт_${payment.number}_${contract.number}.pdf`, "application/pdf", { quickOrderId: qo.id, category: "DOCUMENT" }, user.id);
+    const saved = await db.payment.update({
+      where: { id: payment.id },
+      data: { providerPaymentId: bank.name === "tbank-business" ? res.invoiceId : null, paymentUrl: res.incomingInvoiceUrl, fileId: file.id, expiresAt: due },
+    });
+    await audit({ actorId: user.id, action: "payment.create", entityType: "Payment", entityId: payment.id, meta: { orderId, method: "invoice", amount: qo.price, provider: bank.name } });
+    return saved;
+  } catch (err) {
+    await db.payment.update({ where: { id: payment.id }, data: { status: "failed", errorMessage: err instanceof Error ? err.message.slice(0, 300) : "error" } });
+    logger.error("invoice.quick_failed", { orderId, err });
+    throw new UserError("Не удалось выставить счёт. Попробуйте позже — заказ сохранён.");
+  }
+}

@@ -13,6 +13,7 @@ import { rublesInWords } from "@/domain/money-words";
 import { isMonthKey } from "@/domain/months";
 import { loadLeadAccess } from "./scope";
 import { inviteUser } from "./users";
+import { recordConsents } from "./consents";
 
 const OTP_TTL_MIN = 10;
 const OTP_MAX_ATTEMPTS = 5;
@@ -371,9 +372,13 @@ export async function requestContractOtp(user: SessionUser, contractId: string):
  * Подтверждение договора: чекбокс согласия + одноразовый код. Фиксируются дата, IP, user-agent,
  * пользователь, версия и контрольная сумма текста. Внешняя ЭП/ЭДО подключается как SignMethod.EXTERNAL_EDO.
  */
-export async function acceptContract(user: SessionUser, contractId: string, code: string, agreed: boolean, ip: string | null, userAgent: string | null) {
-  if (!agreed) throw new UserError("Подтвердите, что ознакомились с условиями договора");
+export async function acceptContract(user: SessionUser, contractId: string, code: string, agreed: { contract: boolean; pd: boolean; pep: boolean; offer: boolean }, ip: string | null, userAgent: string | null) {
+  if (!agreed.contract) throw new UserError("Подтвердите, что ознакомились с условиями договора", { agree: "Отметьте согласие" });
+  // 63-ФЗ ст. 9 ч. 2: подпись кодом из письма — простая ЭП, нужна по соглашению сторон; 152-ФЗ — согласие на обработку ПДн
+  if (!agreed.pep) throw new UserError("Примите соглашение об использовании простой электронной подписи", { pep: "Отметьте согласие" });
+  if (!agreed.pd) throw new UserError("Нужно согласие на обработку персональных данных", { pd: "Отметьте согласие" });
   const { contract, version } = await loadOwnContract(user, contractId);
+  if (contract.quickOrderId && !agreed.offer) throw new UserError("Примите условия оферты", { offer: "Отметьте согласие" });
   const token = await db.authToken.findFirst({
     where: { userId: user.id, type: "CONTRACT_OTP", subjectId: version.id, usedAt: null, expiresAt: { gt: new Date() } },
     orderBy: { createdAt: "desc" },
@@ -386,6 +391,7 @@ export async function acceptContract(user: SessionUser, contractId: string, code
   }
   await db.authToken.update({ where: { id: token.id }, data: { usedAt: new Date() } });
   await markContractSigned(contract, version, { userId: user.id, method: "CHECKBOX_OTP", ip, userAgent, via: "в кабинете" });
+  await recordConsents(contract.quickOrderId ? ["pd", "pep", "offer"] : ["pd", "pep"], { userId: user.id, contractId: contract.id, ip, userAgent });
 }
 
 /**

@@ -6,11 +6,11 @@ import { can } from "@/domain/rbac";
 import { AI_JOB_STATUS, PAYMENT_STATUS, QUICK_ORDER_STATUS, STRUCTURE_TYPE } from "@/domain/labels";
 import { canDownloadResult, canPay } from "@/domain/access";
 import { COVERINGS, FOUNDATIONS, FRAMES, quickOrderPrice, ROOF_TYPES, type QuickOrderParams } from "@/domain/quick-order";
-import { cancelQuickOrderAction, payQuickOrderAction, retryJobAction, selectVariantAction } from "@/app/actions/cabinet";
-import { ActionForm, AutoRefresh, ConfirmSubmit, SubmitButton } from "@/components/client";
+import { cancelQuickOrderAction, payQuickOrderAction, quickOrderInvoiceAction, retryJobAction, selectVariantAction } from "@/app/actions/cabinet";
+import { ActionForm, AutoRefresh, ConfirmSubmit, FieldError, SubmitButton } from "@/components/client";
 import { ContractSign } from "@/components/cabinet/contract-sign";
 import { FileList } from "@/components/cabinet/shared";
-import { Alert, Badge, btnClass, Card, cx, DefList, fmtDateTime, PageHeader, rub, StatusBadge, Table } from "@/components/ui";
+import { Alert, Badge, btnClass, Card, cx, DefList, fieldClass, fmtDateTime, PageHeader, rub, StatusBadge, Table } from "@/components/ui";
 
 const FLOW = [
   { key: "GENERATING", label: "Генерация вариантов" },
@@ -44,6 +44,9 @@ export default async function QuickOrderPage({ params, searchParams }: { params:
   const job = qo.aiJobs[0];
   const busy = job && ["queued", "processing", "generating_package"].includes(job.status);
   const paid = qo.payments.find((x) => x.status === "paid");
+  const now = new Date();
+  const sbp = qo.payments.find((x) => x.status === "pending" && x.provider === "tbank-sbp" && x.qrImage && x.expiresAt && x.expiresAt > now);
+  const invoice = qo.payments.find((x) => x.status === "pending" && x.provider === "tbank-invoice" && x.fileId);
   const accepted = qo.contract?.acceptances.map((a) => a.version.version).sort((a, b) => b - a)[0] ?? null;
   const payGate = canPay({ contractStatus: qo.contract?.status ?? null, acceptedVersion: accepted, currentVersion: qo.contract?.currentVersion ?? null, alreadyPaid: !!paid });
   const archiveGate = canDownloadResult({ isOwner, isStaff: can(user.role, "quick_orders.view_all"), contractStatus: qo.contract?.status ?? null, paymentRequired: true, paymentStatus: paid ? "paid" : null, resultStatus: job?.status ?? null });
@@ -52,6 +55,7 @@ export default async function QuickOrderPage({ params, searchParams }: { params:
   return (
     <>
       <AutoRefresh active={!!busy} />
+      <AutoRefresh active={!!sbp && !paid} intervalMs={15000} />
       <PageHeader
         back={{ href: "/cabinet/quick-orders", label: "К заказам" }}
         title={`Быстрый заказ №${qo.number}`}
@@ -162,7 +166,7 @@ export default async function QuickOrderPage({ params, searchParams }: { params:
                   </div>
                   {isOwner && qo.contract.status === "AWAITING_SIGNATURE" && (
                     <div className="mt-4">
-                      <ContractSign contractId={qo.contract.id} version={qo.contract.currentVersion} back={`/cabinet/quick-orders/${qo.id}`} />
+                      <ContractSign contractId={qo.contract.id} version={qo.contract.currentVersion} back={`/cabinet/quick-orders/${qo.id}`} offer />
                     </div>
                   )}
                 </>
@@ -176,13 +180,68 @@ export default async function QuickOrderPage({ params, searchParams }: { params:
                 <Alert tone="success">Оплачено {fmtDateTime(paid.paidAt)}.</Alert>
               ) : payGate.ok ? (
                 isOwner ? (
-                  <ActionForm action={payQuickOrderAction} className="flex flex-wrap items-center gap-3">
-                    <input type="hidden" name="quickOrderId" value={qo.id} />
-                    <SubmitButton variant="signal" size="lg" pendingText="Переходим к оплате…">
-                      Оплатить {rub(qo.price)}
-                    </SubmitButton>
-                    <span className="text-xs text-muted">Защищённая платёжная форма Т-Банка{qo.payments[0]?.testMode !== false ? " (тестовый режим)" : ""}</span>
-                  </ActionForm>
+                  <div className="space-y-5">
+                    <section>
+                      <h3 className="mb-2 font-medium">Оплата по СБП — {rub(qo.price)}</h3>
+                      {sbp ? (
+                        <div className="flex flex-wrap items-center gap-4">
+                          {/* eslint-disable-next-line @next/next/no-img-element */}
+                          <img src={sbp.qrImage!} alt="QR-код для оплаты по СБП" width={160} height={160} className="rounded border border-line bg-white p-1" />
+                          <div className="space-y-2 text-sm">
+                            <p>Отсканируйте QR-код камерой телефона или в приложении банка.</p>
+                            <a href={sbp.paymentUrl!} target="_blank" rel="noopener" className={btnClass("primary", "sm")}>
+                              Открыть в приложении банка
+                            </a>
+                            <p className="text-xs text-muted">Код действует до {fmtDateTime(sbp.expiresAt)}. Статус оплаты обновится автоматически.</p>
+                          </div>
+                        </div>
+                      ) : (
+                        <ActionForm action={payQuickOrderAction} className="flex flex-wrap items-center gap-3">
+                          <input type="hidden" name="quickOrderId" value={qo.id} />
+                          <SubmitButton variant="signal" size="lg" pendingText="Готовим оплату…">
+                            Оплатить {rub(qo.price)} по СБП
+                          </SubmitButton>
+                          <span className="text-xs text-muted">Перевод на расчётный счёт исполнителя в Т-Банке{qo.payments[0]?.testMode ? " (тестовый режим)" : ""}</span>
+                        </ActionForm>
+                      )}
+                    </section>
+                    <section className="border-t border-line pt-4">
+                      <h3 className="mb-1 font-medium">Счёт для организации или ИП</h3>
+                      <p className="mb-3 text-sm text-muted">Счёт на {rub(qo.price)} выставляется через Т-Банк. Укажите реквизиты плательщика.</p>
+                      {invoice && (
+                        <div className="mb-3 flex flex-wrap items-center gap-3 rounded-lg border border-line bg-steel-50 p-3 text-sm">
+                          <span>Счёт № {invoice.number} — оплатить до {fmtDateTime(invoice.expiresAt)}</span>
+                          <a href={`/api/files/${invoice.fileId}/link`} target="_blank" rel="noopener" className={btnClass("secondary", "sm")}>
+                            Скачать счёт
+                          </a>
+                        </div>
+                      )}
+                      <ActionForm action={quickOrderInvoiceAction} className="grid gap-3 sm:grid-cols-2">
+                        <input type="hidden" name="quickOrderId" value={qo.id} />
+                        <div className="sm:col-span-2">
+                          <input name="payerName" required placeholder="Плательщик: ООО «Название» или ИП Фамилия И. О." className={fieldClass} aria-label="Наименование плательщика" />
+                          <FieldError name="payerName" />
+                        </div>
+                        <div>
+                          <input name="payerInn" required inputMode="numeric" maxLength={12} placeholder="ИНН" className={fieldClass} aria-label="ИНН плательщика" />
+                          <FieldError name="payerInn" />
+                        </div>
+                        <div>
+                          <input name="payerKpp" inputMode="numeric" maxLength={9} placeholder="КПП (для организаций)" className={fieldClass} aria-label="КПП плательщика" />
+                          <FieldError name="payerKpp" />
+                        </div>
+                        <div className="sm:col-span-2">
+                          <input name="payerAddress" required placeholder="Юридический адрес" className={fieldClass} aria-label="Юридический адрес плательщика" />
+                          <FieldError name="payerAddress" />
+                        </div>
+                        <div className="sm:col-span-2">
+                          <SubmitButton variant="secondary" pendingText="Формируем счёт…">
+                            {invoice ? "Сформировать новый счёт" : "Сформировать счёт"}
+                          </SubmitButton>
+                        </div>
+                      </ActionForm>
+                    </section>
+                  </div>
                 ) : (
                   <p className="text-sm text-muted">Ожидается оплата заказчиком.</p>
                 )

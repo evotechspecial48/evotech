@@ -18,7 +18,7 @@ import { companyRequisites } from "./contracts";
  * Создание платежа за быстрый заказ. Оплата недоступна до подтверждения актуальной версии договора.
  * Повторный запрос возвращает тот же неоплаченный платёж (идемпотентность).
  */
-export async function createQuickOrderPayment(user: SessionUser, quickOrderId: string): Promise<{ paymentUrl: string }> {
+export async function createQuickOrderPayment(user: SessionUser, quickOrderId: string): Promise<{ paymentUrl: string; qr?: boolean }> {
   const qo = await db.quickOrder.findUnique({
     where: { id: quickOrderId },
     include: { contract: { include: { acceptances: { include: { version: true } } } }, payments: true },
@@ -83,9 +83,9 @@ export async function createQuickOrderPayment(user: SessionUser, quickOrderId: s
 async function createQuickOrderSbp(
   user: SessionUser,
   qo: { id: string; number: number; contractId: string; amountKop: number; payments: { status: string; provider: string; amount: number; paymentUrl: string | null; expiresAt: Date | null }[] },
-): Promise<{ paymentUrl: string }> {
+): Promise<{ paymentUrl: string; qr: true }> {
   const reusable = qo.payments.find((p) => p.status === "pending" && p.provider === "tbank-sbp" && p.amount === qo.amountKop && p.paymentUrl && p.expiresAt && p.expiresAt > new Date());
-  if (reusable) return { paymentUrl: reusable.paymentUrl! };
+  if (reusable) return { paymentUrl: reusable.paymentUrl!, qr: true };
   const r = await companyRequisites();
   const orderId = `QO${qo.number}-${randomToken(4)}`;
   const purpose = `Оплата по договору-оферте, быстрый заказ № ${qo.number}. НДС не облагается`;
@@ -96,7 +96,7 @@ async function createQuickOrderSbp(
     const res = await tbankBusiness().createQr({ sum: qo.amountKop / 100, purpose, accountNumber: r.account, ttlDays: 1, redirectUrl: `${env.APP_URL}/cabinet/quick-orders/${qo.id}?payment=success` });
     await db.payment.update({ where: { id: payment.id }, data: { providerPaymentId: res.qrId, paymentUrl: res.paymentUrl, qrImage: res.image, expiresAt: new Date(Date.now() + 86400_000) } });
     await audit({ actorId: user.id, action: "payment.create", entityType: "Payment", entityId: payment.id, meta: { orderId, amount: qo.amountKop, provider: "tbank-sbp" } });
-    return { paymentUrl: res.paymentUrl };
+    return { paymentUrl: res.paymentUrl, qr: true };
   } catch (err) {
     await db.payment.update({ where: { id: payment.id }, data: { status: "failed", errorMessage: err instanceof Error ? err.message.slice(0, 300) : "error" } });
     logger.error("payment.sbp_failed", { orderId, err });
