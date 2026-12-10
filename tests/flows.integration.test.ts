@@ -395,9 +395,14 @@ describe.skipIf(!enabled)("Сквозные сценарии", () => {
     expect(after.emailVerifiedAt).toBeNull();
     // Сброс пароля по новой почте подтверждает адрес
     await requestPasswordReset("new.manager@t.ru", "10.0.0.9");
-    const mail = await db.outboundEmail.findFirstOrThrow({ where: { to: "new.manager@t.ru", subject: "Восстановление пароля" } });
-    await resetPassword(mail.text.match(/token=([\w-]+)/)![1], "NewPass2026");
+    await requestPasswordReset("new.manager@t.ru", "10.0.0.9");
+    const [newer, older] = await db.outboundEmail.findMany({ where: { to: "new.manager@t.ru", subject: "Восстановление пароля" }, orderBy: { createdAt: "desc" } });
+    const tokenOf = (m: { text: string }) => m.text.match(/token=([\w-]+)/)![1];
+    await resetPassword(tokenOf(newer), "NewPass2026");
     expect((await db.user.findUniqueOrThrow({ where: { id: staff.id } })).emailVerifiedAt).not.toBeNull();
+    // Ссылка одноразовая, а более раннее письмо сброса после смены пароля тоже не действует
+    await expect(resetPassword(tokenOf(newer), "OtherPass2026")).rejects.toThrow(/недействительна/);
+    await expect(resetPassword(tokenOf(older), "OtherPass2026")).rejects.toThrow(/недействительна/);
   });
 
   it("счёт по договору: предоплата 50% с PDF, ручная отметка оплаты, окончательный расчёт — остаток; СБП без Т-Бизнеса недоступна", async () => {

@@ -1,6 +1,26 @@
 import type { NextConfig } from "next";
 
+// CSP: свои ресурсы + Яндекс Метрика (скрипт, отправка данных, Вебвизор и карта кликов показывают сайт во фрейме Метрики).
+// shortcut: 'unsafe-inline' для скриптов — встроенные скрипты Next без nonce; nonce требует динамической отрисовки всех страниц
+const csp = [
+  "default-src 'self'",
+  `script-src 'self' 'unsafe-inline'${process.env.NODE_ENV === "production" ? "" : " 'unsafe-eval'"} https://mc.yandex.ru https://yastatic.net`,
+  "style-src 'self' 'unsafe-inline'",
+  "img-src 'self' data: blob: https://mc.yandex.ru",
+  "font-src 'self' data:",
+  "connect-src 'self' https://mc.yandex.ru https://mc.yandex.com wss://mc.yandex.ru",
+  "frame-src 'self' blob: https://mc.yandex.ru",
+  "worker-src 'self' blob:",
+  "frame-ancestors 'self' https://metrika.yandex.ru https://webvisor.com",
+  "object-src 'none'",
+  "base-uri 'self'",
+  "form-action 'self'",
+  "upgrade-insecure-requests",
+].join("; ");
+
 const securityHeaders = [
+  { key: "Content-Security-Policy", value: csp },
+  { key: "Cross-Origin-Opener-Policy", value: "same-origin" },
   { key: "X-Content-Type-Options", value: "nosniff" },
   { key: "X-Frame-Options", value: "SAMEORIGIN" },
   { key: "Referrer-Policy", value: "strict-origin-when-cross-origin" },

@@ -12,6 +12,8 @@ import { ForbiddenError, ROLE_LABELS } from "@/domain/rbac";
 
 const LOCK_AFTER = 5;
 const LOCK_MINUTES = 15;
+/** bcrypt-хеш случайной строки (12 раундов, как у паролей) — для входа с несуществующей почтой. */
+const DUMMY_HASH = "$2b$12$sG3zfA7gRzXIjhnmJfZ9y.Q/f8uiPp0ACwrl5qpFwn6GXliADJ9y2";
 
 export function normalizeEmail(email: string) {
   return email.trim().toLowerCase();
@@ -30,7 +32,11 @@ async function issueToken(userId: string, type: AuthTokenType, ttlHours: number)
 async function consumeToken(token: string, type: AuthTokenType) {
   const row = await db.authToken.findUnique({ where: { tokenHash: sha256(token) } });
   if (!row || row.type !== type || row.usedAt || row.expiresAt < new Date()) return null;
-  await db.authToken.update({ where: { id: row.id }, data: { usedAt: new Date() } });
+  // Атомарно: из двух одновременных запросов с одной ссылкой сработает только первый
+  const used = await db.authToken.updateMany({ where: { id: row.id, usedAt: null }, data: { usedAt: new Date() } });
+  if (used.count === 0) return null;
+  // Остальные неиспользованные ссылки того же вида (старые письма сброса) больше не действуют
+  await db.authToken.updateMany({ where: { userId: row.userId, type, usedAt: null }, data: { usedAt: new Date() } });
   return row;
 }
 
@@ -99,7 +105,11 @@ export async function authenticate(emailRaw: string, password: string, ip: strin
     await audit({ actorId: user?.id ?? null, action: "auth.login_failed", ip, meta: { reason: user ? "password" : "unknown_user" } });
     throw new UserError("Неверная почта или пароль");
   };
-  if (!user || !user.passwordHash) return fail();
+  // Сравнение с заглушкой — время ответа не выдаёт, зарегистрирована ли почта
+  if (!user || !user.passwordHash) {
+    await verifyPassword(password, DUMMY_HASH);
+    return fail();
+  }
   if (user.lockedUntil && user.lockedUntil > new Date()) throw new UserError("Учётная запись временно заблокирована из-за неудачных попыток входа. Попробуйте позже или восстановите пароль.");
   if (!(await verifyPassword(password, user.passwordHash))) return fail();
   if (user.status === "BLOCKED") throw new UserError("Учётная запись заблокирована. Обратитесь к администратору.");

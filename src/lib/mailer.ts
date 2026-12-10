@@ -6,7 +6,7 @@ import { logger } from "./logger";
 // Письма сначала сохраняются в очередь OutboundEmail, затем отправляются.
 // Сбой SMTP не теряет письмо: воркер повторит отправку (до 5 попыток).
 
-let transport: nodemailer.Transporter | null = null;
+let transport: ReturnType<typeof nodemailer.createTransport> | null = null;
 function getTransport() {
   if (!transport) {
     transport = nodemailer.createTransport({
